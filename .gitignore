@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Proyectos TIA de trabajo (desechables) y salidas del migrador
+work/
+_migrar/
+_migrar_*.md
+_kop_*.md
+
+# Proyectos TIA Portal (abiertos o archivados): no se versionan
+*.ap1[3-9]
+*.ap2[0-9]
+*.zap1[3-9]
+*.zap2[0-9]
+*.al1[3-9]
+*.al2[0-9]
+System/
+UserFiles/
+IM/
+XRef/
+TMP/
+Logs/
+AdditionalFiles/
+
+# DLL de Siemens Openness: licenciadas, no redistribuibles
+Siemens.Engineering*.dll
+
+# Editores y sistema
+.vscode/
+.idea/
+*.log
+Thumbs.db
+desktop.ini
+
+# Configuración local de agentes
+.claude/settings.local.json
