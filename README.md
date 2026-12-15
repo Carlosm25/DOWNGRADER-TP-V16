@@ -6,7 +6,7 @@ Moves the PLC program of a newer TIA Portal project **down to TIA Portal V16**, 
 later versions. It can read LAD blocks, global DBs and tags directly from the `.ap18` project folder, **without TIA
 Portal V18 installed**.
 
-> **Beta. Only tested with TIA Portal V18 projects:** two real `.ap18` projects were imported and compiled in V16 with
+> **Beta. Only tested with TIA Portal V18 projects:**  real `.ap18` projects were imported and compiled in V16 with
 > 0 errors. A clean compile does not prove identical behavior. Compare the result with the original and test it in
 > simulation before you download it to a real machine.
 
