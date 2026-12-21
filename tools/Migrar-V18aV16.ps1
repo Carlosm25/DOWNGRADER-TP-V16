@@ -17,6 +17,7 @@
     .\tools\Migrar-V18aV16.ps1 -Origen C:\proyectos\MiProyecto        # inventario de .ap18/.zap18/.zip (seco)
     .\tools\Migrar-V18aV16.ps1 -Origen C:\exports\Proyecto          # analiza una carpeta de XML exportados (seco)
     .\tools\Migrar-V18aV16.ps1 -Origen C:\exports\Proyecto -Import -Id 99_migrado   # importa en work\99_migrado
+    .\tools\Migrar-V18aV16.ps1 -Origen C:\proyectos\MiProyecto -Import -Id 99_migrado  # .ap18: exporta con plf_kop.py e importa
   -Informe archivo.md: guarda el informe (por defecto solo pantalla).
 #>
 param(
@@ -77,7 +78,7 @@ function Show-Inventario {
       $dir = $it.Directory.FullName
       $mb = [math]::Round(((Get-ChildItem -LiteralPath $dir -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
       $que = if ($ext -notmatch $soportado) { 'version no soportada (V17..V21)' }
-      elseif (Test-Path -LiteralPath (Join-Path $dir 'System\PEData.idx')) { 'via C (solo KOP): plf_kop.py exportar o "Generar en TIA V16"' }
+      elseif (Test-Path -LiteralPath (Join-Path $dir 'System\PEData.idx')) { 'via C (solo KOP): importar directamente (-Import o boton Importar)' }
       else { 'carpeta incompleta (falta System\PEData.idx): copiar el proyecto entero' }
       Out-Log ("| {0} | {1} | {2} MB | {3:yyyy-MM-dd} | {4} |" -f $it.BaseName, $ext, $mb, $it.LastWriteTime, $que)
       continue
@@ -207,9 +208,33 @@ function Find-WorkProject([string]$workDir) {
   throw "Hay $n proyectos de $workDir abiertos (en uno o varios TIA): deja abierto solo uno."
 }
 
+function Export-Proyecto {
+  # Via C automatica: exporta el unico proyecto .apNN del origen con plf_kop.py y devuelve la carpeta exportada
+  $aps = @(Get-ChildItem -LiteralPath $Origen -Recurse -File | Where-Object {
+      $_.Extension -match '^\.ap(1[7-9]|2[01])$' -and (Test-Path -LiteralPath (Join-Path $_.Directory.FullName 'System\PEData.idx')) })
+  if (-not $aps.Count) { throw 'No hay nada que importar en el origen: ni XML, ni fuentes (.scl/.db/.udt), ni un proyecto .ap17..ap21 descomprimido con System\PEData.idx.' }
+  if ($aps.Count -gt 1) { throw "Hay $($aps.Count) proyectos en el origen; elige uno: $(($aps | ForEach-Object { $_.FullName }) -join ', ')" }
+  if (-not (Get-Command python.exe -ErrorAction SilentlyContinue)) { throw 'No se encuentra python.exe en el PATH (hace falta para leer el proyecto .apNN).' }
+  $out = Join-Path ([IO.Path]::GetTempPath()) "migrador_$([guid]::NewGuid().ToString('N'))"
+  Write-Host "Exportando $($aps[0].Name) a $out ..."
+  & python.exe (Join-Path $PSScriptRoot 'plf_kop.py') exportar $aps[0].Directory.FullName --out $out | ForEach-Object { Out-Log $_ }
+  if ($LASTEXITCODE -ne 0) { throw "La exportacion de $($aps[0].Name) tiene errores (ver arriba): no se ha importado nada en TIA." }
+  $out
+}
+
+function Find-Tag($grupo, [string]$nombre) {
+  # Los nombres de variable son unicos en el PLC: se buscan en todas las tablas y subgrupos
+  foreach ($t in $grupo.TagTables) { $x = $t.Tags.Find($nombre); if ($x) { return $x } }
+  foreach ($g in $grupo.Groups) { $x = Find-Tag $g $nombre; if ($x) { return $x } }
+}
+
 $xmls = @(Get-ExportFiles '.xml'); $fuentes = @(Get-Fuentes)
+if ($Import -and -not $xmls.Count -and -not $fuentes.Count) {
+  $Origen = Export-Proyecto
+  $xmls = @(Get-ExportFiles '.xml'); $fuentes = @(Get-Fuentes)
+}
 if (-not $xmls.Count -and -not $fuentes.Count) {
-  if ($Import) { throw 'No hay XML ni fuentes (.scl/.db/.udt) que importar en el origen: exporta primero desde TIA V18.' }
+  if ($Import) { throw 'El proyecto no contiene bloques que importar.' }
   Show-Inventario
 } else {
   $plan = @(); $descartes = @{}
@@ -239,7 +264,7 @@ if (-not $xmls.Count -and -not $fuentes.Count) {
           $f = @($ln.Split(';') | ForEach-Object { $_.Trim() })
           if (-not $ln.Trim() -or $ln.TrimStart().StartsWith('#')) { continue }
           if ($f.Count -lt 3 -or -not $f[0] -or -not $f[1] -or -not $f[2]) { throw "Fila invalida en $($csv.FullName): '$ln'" }
-          $tg = $tt.Tags.Find($f[0])
+          $tg = Find-Tag $sw.TagTableGroup $f[0]
           if (-not $tg) { $tg = $tt.Tags.Create($f[0], $f[1], $f[2]) } else { $tg.DataTypeName = $f[1]; $tg.LogicalAddress = $f[2] }
         }
         $p.Save()
@@ -278,6 +303,9 @@ if (-not $xmls.Count -and -not $fuentes.Count) {
       foreach ($f in $despues) { & $generar $f }
       $saltados = @($plan | Where-Object { $descartes.ContainsKey($_.Nombre) })
       Out-Log "Importados $($aImportar.Count) XML y $($fuentes.Count) fuentes; saltados $($saltados.Count): $(($saltados | ForEach-Object { $_.Nombre }) -join ', ')"
+      if (($aImportar | ForEach-Object { $_.Refs }) -contains 'FirstScan' -and -not (Find-Tag $sw.TagTableGroup 'FirstScan')) {
+        Out-Log 'AVISO: el programa usa FirstScan. Activa en la CPU Marcas de sistema y de ciclo > Bytes de marcas de sistema (MB1) antes de compilar.'
+      }
       Out-Log "Siguiente paso: compila el proyecto en TIA V16 (Compilar > Software)."
     } finally { $tia.Dispose() }
   } else { Out-Log 'Modo seco: no se ha tocado TIA. Para importar: -Import -Id <id de work\>.' }

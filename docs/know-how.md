@@ -65,9 +65,10 @@ en exports de V16 solo genera aviso.
    (`Resolve-ImportOrder`). Un ciclo de dependencias para con diagnóstico.
 3. Descartes transitivos (`Get-Descartes`): lo no traducible y todo lo que lo usa se salta y se informa.
 4. `-Import`: busca el proyecto de `<WorkRoot>\<id>` en todos los TIA abiertos (una sola coincidencia). Crea las
-   variables de `variables.csv` en la tabla estándar, genera las fuentes, importa las copias traducidas
+   variables de `variables.csv` en la tabla estándar (si el nombre ya existe en otra tabla, actualiza esa), genera las fuentes, importa las copias traducidas
    (`<WorkRoot>\<id>\_migrar\`) con `ImportOptions.Override` y genera al final las fuentes de DB de instancia cuyo FB
-   viene en XML. Se para en el primer error.
+   viene en XML. Se para en el primer error. Si el origen es un proyecto `.apNN` sin XML ni fuentes, antes lo exporta
+   con `plf_kop.py` a una carpeta temporal; si la exportación da errores, no toca TIA.
 
 ## 5. Vía C por dentro (`PEData.plf`, sin TIA nuevo)
 
@@ -86,11 +87,13 @@ Formato visto en proyectos `.ap18`:
 - **`PEData.idx` dice cuál es la vigente** (clase `Vigente`): entradas de 38 bytes `00 | oid u32 | 0 u32 | guid16 | 00 |
   pos u32 | ver u32 | flag`. `pos` apunta a la cabecera de registro `[L][tipo][oid][0][ver]` del `.plf`; la última
   entrada de cada oid es la vigente. Registros: bloque de código 0x221001, DB 0x221002, red 0x221016, interfaz 0x22160C,
-  sección 0x22160B. Tipos de miembro reconocidos: 0x02000001 Bool, 0x02000005 Int, 0x0200000B Time, 0x0200001F
+  sección 0x22160B. Tipos de miembro reconocidos: 0x02000001 Bool, 0x02000002 Byte, 0x02000004 Word (estos dos, sin importar aún en V16), 0x02000005 Int, 0x0200000B Time, 0x0200001F
   TON_TIME, 0x930000nn multiinstancia del FB nn. Otro tipo da error claro.
 - `exportar` reconstruye bloques, números, interfaces, redes en orden, llamadas (FC/FB, multiinstancia, DB global) y DB
   globales. Los TON con DB de instancia pasan a miembros `IEC_TIMER` de `DB_TEMPORIZADORES` (V16 no genera DB de
   instancia de TON desde fuente). Lo no soportado da error por red, sin XML inventado.
+- Las instrucciones de sistema usadas (GET, PUT: registro 0x221001 con `<nombre>_SFB_PART`) se omiten con un aviso.
+- En un DB, el nombre va tras `01 01 03 'DB'`; antes puede aparecer la familia de CPU (`S71200` + `Default`).
 - Límites: solo LAD (sin FUP, SCL, AWL ni GRAPH), comentarios de red parciales, redes vacías no exportadas.
 
 ## 6. Trampas aprendidas

@@ -35,7 +35,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 OPERANDOS = ("SimpleAccess", "GlobalAccess", "InterfaceAccess", "LiteralConstant", "MultInstAccess")
-GATES = {"Contact", "Coil", "O", "Eq", "Ne", "Gt", "Ge", "Lt", "Le", "Move"}
+GATES = {"Contact", "Coil", "O", "Eq", "Ne", "Gt", "Ge", "Lt", "Le", "Move", "PBox"}
 CMP = {"Eq": "=", "Ne": "<>", "Gt": ">", "Ge": ">=", "Lt": "<", "Le": "<="}
 
 
@@ -284,6 +284,8 @@ class Proyecto:
                 return " OR ".join(val(src.get((u, f"in{i}"))) for i in range(1, int(tv.get("Card", 2)) + 1))
             if g in CMP:
                 return y(val(src.get((u, "pre"))), f"{val(src.get((u, 'in1')))} {CMP[g]} {val(src.get((u, 'in2')))}")
+            if g == "PBox":
+                return f"FLANCO_P({val(src.get((u, 'in')))}, {val(src.get((u, 'bit')))})"
             if g == "CALL":
                 return f"{tv['inst'] or tv['name']}.{pin}"
             return f"?{g}.{pin}"
@@ -441,8 +443,9 @@ class Proyecto:
 # Relaciones dentro del registro: (rel u32, tipo u32, oid u32, 0 u32).
 T_BLOQUE, T_DB, T_RED, T_ITF, T_SEC, T_IDR, T_IDF = 0x221001, 0x221002, 0x221016, 0x22160C, 0x22160B, 0x221202, 0x221201
 R_RED, R_ITF, R_SEC, R_IDR, R_IDF = 0x02204D, 0x22260A, 0x22260F, 0x222202, 0x222203
-# RID de <Member>: solo los comprobados contra el programa compilado en V16; otro -> error claro
-RID_TIPOS = {0x02000001: "Bool", 0x02000005: "Int", 0x0200000B: "Time", 0x0200001F: "TON_TIME"}
+# RID de <Member>: Bool, Int, Time y TON_TIME comprobados contra el programa compilado en V16; Byte y Word deducidos del
+# código de tipo S7 y del tamaño (StdO) en un .ap18 real; otro -> error claro
+RID_TIPOS = {0x02000001: "Bool", 0x02000002: "Byte", 0x02000004: "Word", 0x02000005: "Int", 0x0200000B: "Time", 0x0200001F: "TON_TIME"}
 SECCIONES = {"InputSection": "Input", "OutputSection": "Output", "InOutSection": "InOut",
              "StaticSection": "Static", "TempSection": "Temp"}
 TON_MIEMBROS = {"ST", "PT", "ET", "RU", "IN", "Q"}
@@ -512,10 +515,11 @@ class Vigente:
 
     def _cabecera(self, oid):
         rec = self._rec(oid)
-        m = re.search(rb"\x01\x01(?:\x03(OB|FB|FC|DB))?([\x02-\x80])", rec[:600])
         nombre = None
-        for m in re.finditer(rb"\x01\x01(?:\x03(OB|FB|FC|DB))?([\x02-\x80])", rec[:600]):
-            n = m.group(2)[0] - 1
+        # la entrada con tipo ("\x03DB" + nombre) manda: antes puede ir la familia de CPU ("S71200" + "Default")
+        for m in (list(re.finditer(rb"\x01\x01\x03(?:OB|FB|FC|DB)([\x02-\x80])", rec[:600]))
+                  or re.finditer(rb"\x01\x01([\x02-\x80])(?!S7\d+\x08Default)", rec[:600])):
+            n = m.group(1)[0] - 1
             cand = rec[m.end():m.end() + n]
             if len(cand) == n and all(32 <= c < 127 for c in cand) and not cand.startswith(b"0."):
                 nombre = cand.decode("ascii")
@@ -525,6 +529,14 @@ class Vigente:
             raise ValueError(f"Bloque oid {oid}: no se lee el nombre o el número")
         return nombre, k.group(1).decode(), int(k.group(2))
 
+    def _de_sistema(self, oid):
+        """Nombre de la instrucción de sistema (GET, PUT...) si el registro no es un bloque del usuario; si no, None."""
+        rec = self._rec(oid)
+        m = re.search(rb"([A-Z][A-Z0-9_]*)_SFB_PART", rec[:600])
+        if m and b"ProgramResourcesFolder" in rec and not re.search(rb"(?:OB|FB|FC|DB)\d+-\d{10,}", rec):
+            return m.group(1).decode("ascii")
+        return None
+
     # ------------------------------------------------------------------ modelo
     def bloques(self):
         """[{oid, nombre, tipo OB/FC/FB/DB, numero, secciones, itf, redes[(oid, net|None)], instancia_de, miembros}]"""
@@ -533,6 +545,10 @@ class Vigente:
         bl = []
         for oid, (p, L, t) in sorted(self.obj.items(), key=lambda kv: kv[1][0]):
             if t not in (T_BLOQUE, T_DB) or b"PLUSBLOCK" not in self._rec(oid):
+                continue
+            sis = self._de_sistema(oid)
+            if sis:
+                self.avisos.append(f"{sis}: instrucción de sistema de TIA, no se exporta (V16 trae la suya)")
                 continue
             nombre, tipo, num = self._cabecera(oid)
             b = {"oid": oid, "nombre": nombre, "tipo": tipo, "numero": num, "secciones": {}, "itf": None,
@@ -554,7 +570,10 @@ class Vigente:
                 nets = [n for n in self.pr.nets if self._dentro(ro, n["pos"])]
                 if not nets and any(self._dentro(ro, p) for p in self.pr.ilegibles):
                     self.errores.append(f"{nombre}: red oid {ro} con FlgNet ilegible (no se exporta vacía)")
-                b["redes"].append((ro, nets[-1] if nets else None))
+                net = nets[-1] if nets else None
+                if net is not None and not len(net["root"].find("Parts")):   # solo raíl + Openbranch: red vacía
+                    net = None
+                b["redes"].append((ro, net))
             # fragmentos de operandos propios
             recs = [fo for _, _, r in self.rels(oid, R_IDR) for _, _, fo in self.rels(r, R_IDF)]
             b["ks"] = [i for i, f in enumerate(self.pr.idents) if any(self._dentro(fo, f["pos"]) for fo in recs)]
@@ -596,8 +615,8 @@ def exportar(ruta, out, nombres_ob1="Main"):
     v = Vigente(ruta)
     pr, out = v.pr, Path(out)
     gen, plc = out / "gen", out / "plc"
+    bl = v.bloques()   # antes de copiar errores y avisos: los rellena
     errores, avisos, inf = list(v.errores), list(v.avisos) + [a for a in [pr.aviso_formato()] if a], []
-    bl = v.bloques()
     nombres = [b["nombre"] for b in bl]
     dup = {n for n in nombres if nombres.count(n) > 1}
     if dup:

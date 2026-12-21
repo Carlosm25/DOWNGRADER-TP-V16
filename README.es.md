@@ -1,5 +1,7 @@
 # Migrador TIA Portal → V16
 
+[English](README.md) | **Español**
+
 Pasa el programa de PLC (bloques OB/FC/FB/DB, tipos UDT y tablas de variables) de proyectos de TIA Portal más nuevos
 a **TIA Portal V16**, que no sabe abrir proyectos de versiones posteriores.
 
@@ -10,6 +12,17 @@ a **TIA Portal V16**, que no sabe abrir proyectos de versiones posteriores.
 **Lo que viaja**: bloques, tipos y tablas de variables.
 **Lo que no viaja**: hardware y sus parámetros (CPU, marcas de sistema y de ciclo, OPC UA, IP), HMI, objetos
 tecnológicos, alarmas y librerías. Eso se rehace a mano en V16.
+
+**Límites de la vía C** (leer el `.ap18` directamente):
+
+- Solo LAD. FUP, SCL, AWL y GRAPH no están soportados.
+- Solo tipos `Bool`, `Byte`, `Word`, `Int`, `Time` y temporizadores IEC (`TON`). `Real`, `DInt`, `String`, arrays, structs y UDT dan error.
+- De los OB, solo se exporta el OB1.
+- Los valores de arranque, la remanencia y el número original de los DB **no se conservan**: revísalos a mano.
+
+Los bloques de seguridad (F) y los protegidos con know-how no se han probado. No uses esta herramienta con programas de
+seguridad. Compilar sin errores no demuestra que el comportamiento sea idéntico: compara con el original y prueba en
+simulación antes de cargarlo en una máquina real.
 
 ## Tres vías
 
@@ -54,6 +67,8 @@ powershell -STA -NoProfile -File tools\MigradorGUI.ps1                     # o a
 
 - **Analizar (seco)**: inventario y análisis sin tocar TIA.
 - **Importar en TIA V16**: importa en el proyecto `<destino>\<Id>` abierto en TIA V16 (pide confirmación).
+  Acepta directamente el proyecto `.ap18`: antes lo exporta por la vía C y, si hay errores, para sin tocar TIA. En línea
+  de comandos, `-Import` hace lo mismo.
 - **Redes KOP del .ap18**: lista las redes del proyecto (`plf_kop.py listar`).
 
 El informe se guarda en `<destino>\_migrar_*.md` o `_kop_*.md`. La configuración, en `%APPDATA%\MigradorV16\migrador.json`.
@@ -76,7 +91,8 @@ python tools\plf_kop.py exportar "C:\proyectos\MiProyecto" --out C:\migrado\MiPr
 ```
 
 `exportar` escribe `gen\*.xml` (bloques), `plc\DBs.scl` (DB globales), `plc\inst_*.scl` (DB de instancia),
-`plc\variables.csv` (variables PLC) e `informe.md`. Sale con código 2 si alguna red no se pudo traducir.
+`plc\variables.csv` (variables PLC usadas en el programa) e `informe.md`. Sale con código 2 si hay errores. **Si
+`informe.md` tiene la sección "Errores", no importes todavía**: los bloques afectados faltan o están incompletos.
 
 Solo LAD: contactos, bobinas, O, comparadores, MOVE, TON y llamadas a FC/FB (también multiinstancia). FUP, SCL, AWL y
 GRAPH no están soportados: dan error por red, nunca XML inventado.
@@ -98,13 +114,14 @@ Con una carpeta que solo tiene proyectos (`.apNN`, `.zapNN`, `.zip`), el script 
 
 ### Importar
 
-1. Crea en TIA V16 un proyecto con la CPU en `<WorkRoot>\<Id>` (por defecto `work\<Id>` junto al repositorio).
+1. Crea en TIA V16 un proyecto **nuevo y vacío** con la CPU en `<WorkRoot>\<Id>` (por defecto `work\<Id>` junto al
+   repositorio). La importación sobrescribe los bloques con el mismo nombre.
 2. Si el programa usa `FirstScan` u otras marcas de sistema, actívalas en la CPU (Propiedades → Marcas de sistema y de ciclo).
 3. Déjalo **abierto, offline y guardado**. Una importación fallida puede cerrar TIA.
 4. Lanza `-Import`. El script busca el proyecto en todos los TIA abiertos y exige una sola coincidencia.
 5. Compila en TIA V16.
 
-Orden de importación: variables de `variables.csv` (en la tabla de variables estándar), fuentes, XML en orden de
+Orden de importación: variables de `variables.csv` (en la tabla de variables estándar, salvo las que ya existan en otra), fuentes, XML en orden de
 dependencias y, al final, las fuentes de DB de instancia de FB que vienen en XML. Se trabaja sobre copias traducidas en
 `<WorkRoot>\<Id>\_migrar\`: los originales no se tocan. Lo no traducible, y todo lo que lo usa, se salta y se informa.
 

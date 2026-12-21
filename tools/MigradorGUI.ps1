@@ -229,7 +229,7 @@ $txtSalida.ReadOnly = $true; $txtSalida.BackColor = [Drawing.Color]::White; $txt
 $txtSalida.Font = New-Object Drawing.Font('Consolas', 9)
 $txtSalida.Text = "1) Sin TIA V18: 'Analizar' sobre el .ap18/.zap18 hace inventario; 'Redes KOP' lee las redes del .ap18.`r`n" +
   "2) Con los XML exportados de V18: 'Analizar' traduce a V16 en seco e informa de lo no migrable.`r`n" +
-  "3) 'Importar' mete lo traducible en <carpeta>\<id> abierto en TIA V16 (proyecto desechable).`r`n"
+  "3) 'Importar' acepta el .ap18 o los XML, y los mete en <carpeta>\<id> abierto en TIA V16 (proyecto nuevo, con su CPU).`r`n"
 
 $lblEstado = New-Object Windows.Forms.Label
 $lblEstado.Text = 'Listo'; $lblEstado.Location = '12,576'; $lblEstado.AutoSize = $true; $lblEstado.Anchor = 'Bottom,Left'

@@ -6,7 +6,7 @@ Moves the PLC program of a newer TIA Portal project **down to TIA Portal V16**, 
 later versions. It can read LAD blocks, global DBs and tags directly from the `.ap18` project folder, **without TIA
 Portal V18 installed**.
 
-> **Beta. Only tested with TIA Portal V18 projects:**  real `.ap18` projects were imported and compiled in V16 with
+> **Beta. Only tested with TIA Portal V18 projects:** real `.ap18` projects were imported and compiled in V16 with
 > 0 errors. A clean compile does not prove identical behavior. Compare the result with the original and test it in
 > simulation before you download it to a real machine.
 
@@ -19,7 +19,7 @@ Portal V18 installed**.
 **Not supported when reading the `.ap18` directly (route C):**
 
 - FBD, SCL, STL and GRAPH.
-- Data types other than `Bool`, `Int`, `Time` and IEC timers (`TON`). `Real`, `DInt`, `String`, arrays, structs and UDTs
+- Data types other than `Bool`, `Byte`, `Word`, `Int`, `Time` and IEC timers (`TON`). `Real`, `DInt`, `String`, arrays, structs and UDTs
   are reported as errors.
 - Organization blocks other than OB1.
 - Start values, retain settings and the original numbers of DBs. They are **not carried over**: check them by hand.
@@ -118,7 +118,8 @@ powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools\MigradorGUI.ps1
 | **Importar en TIA V16** | Imports into the open V16 project, after asking for confirmation |
 | **Redes KOP del .ap18** | Lists the LAD networks of the project |
 
-The window does not run the route C export. Use step 2 above for that.
+**Importar en TIA V16** also accepts the `.ap18` project directly: it runs the route C export first, and stops before
+touching TIA Portal if the export reports errors. On the command line, `-Import` does the same.
 
 ## Routes A and B (experimental)
 
